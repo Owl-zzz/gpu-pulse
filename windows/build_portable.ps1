@@ -17,6 +17,9 @@ New-Item -ItemType Directory -Path $StageDir | Out-Null
 Write-Host "[2/4] Bundling standalone gpu-pulse-server.exe with PyInstaller..."
 Push-Location $ProjectDir
 try {
+    $WebDir = Join-Path $ProjectDir "web"
+    $AgentFile = Join-Path $ProjectDir "agent\gpu_agent.py"
+    $EntryFile = Join-Path $ProjectDir "server\main.py"
     python -m PyInstaller `
         --noconfirm `
         --clean `
@@ -25,12 +28,15 @@ try {
         --name "gpu-pulse-server" `
         --paths "$ProjectDir" `
         --hidden-import "agent.gpu_agent" `
-        --add-data "web;web" `
-        --add-data "agent\gpu_agent.py;agent" `
+        --add-data "$WebDir;web" `
+        --add-data "$AgentFile;agent" `
         --distpath $StageDir `
         --workpath (Join-Path $ProjectDir "build\pyinstaller") `
         --specpath (Join-Path $ProjectDir "build") `
-        "server\main.py"
+        "$EntryFile"
+    if ($LASTEXITCODE -ne 0) {
+        throw "PyInstaller failed with exit code $LASTEXITCODE"
+    }
 } finally {
     Pop-Location
 }
