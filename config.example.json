@@ -1,0 +1,38 @@
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8765,
+    "api_token": "",
+    "stream_interval_sec": 2.0,
+    "history_size": 300,
+    "offline_timeout_sec": 15.0,
+    "demo_mode": false,
+    "local_collect": false,
+    "local_interval_sec": 2.0
+  },
+  "alerts": {
+    "temp_warn_c": 80,
+    "temp_crit_c": 88,
+    "vram_warn_pct": 95,
+    "free_gpu_util_max": 10,
+    "free_gpu_vram_max_pct": 10,
+    "webhook_url": "",
+    "webhook_type": "generic",
+    "webhook_cooldown_sec": 300
+  },
+  "ssh_nodes": [
+    {
+      "id": "gpu-server-01",
+      "name": "训练服务器-01",
+      "host": "10.0.1.11",
+      "port": 22,
+      "user": "root",
+      "identity_file": "~/.ssh/id_ed25519",
+      "proxy_jump": "",
+      "interval_sec": 3.0,
+      "tags": ["训练", "A100"],
+      "enabled": false
+    }
+  ],
+  "node_aliases": {}
+}

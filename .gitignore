@@ -1,0 +1,24 @@
+# Local personal server configs & runtime data (NEVER commit private IPs/tokens!)
+config.json
+run/
+*.log
+*.pid
+
+# Build & packaging artifacts
+dist/
+build/
+*.spec
+*.exe
+*.app/
+*.icns
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# OS files
+.DS_Store
+Thumbs.db

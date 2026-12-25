@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GPU Pulse · 多服务器显卡实时监控</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="5" width="18" height="14" rx="2.5"></rect>
+              <circle cx="9.5" cy="12" r="3"></circle>
+              <path d="M15.5 9.5h2.5M15.5 12h2.5M15.5 14.5h2.5"></path>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title">GPU Pulse</div>
+            <div class="brand-subtitle">多服务器显卡实时监控中心</div>
+          </div>
+        </div>
+        <div id="conn-badge" class="conn-badge connecting">
+          <span class="pulse-dot"></span>
+          <span id="conn-text">连接中...</span>
+        </div>
+        <span id="server-clock" class="server-clock tabular">--:--:--</span>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-demo-toggle" class="btn btn-ghost" title="开启或关闭内置多机模拟数据">
+          <span class="dot-indicator" id="demo-dot"></span>
+          <span id="demo-label">演示集群: 关</span>
+        </button>
+        <button id="btn-add-server" class="btn btn-primary">
+          + 添加服务器
+        </button>
+        <button id="btn-alerts" class="btn btn-ghost">
+          告警设置
+          <span id="alert-badge" class="badge hidden">0</span>
+        </button>
+        <button id="btn-theme" class="btn btn-ghost" title="切换外观（自动跟随系统 / 浅色 / 深色）" aria-label="切换外观">
+          跟随系统
+        </button>
+      </div>
+    </header>
+
+    <!-- Active Alerts Strip -->
+    <section id="alert-strip" class="alert-strip hidden" aria-live="polite"></section>
+
+    <!-- KPI Cards -->
+    <section class="kpi-grid" aria-label="集群核心指标">
+      <div class="kpi-card">
+        <div class="kpi-label">在线服务器</div>
+        <div class="kpi-value tabular" id="kpi-nodes">0 / 0</div>
+        <div class="kpi-sub" id="kpi-nodes-sub">等待节点接入</div>
+      </div>
+      <div class="kpi-card kpi-clickable" id="kpi-free-card" title="点击快速筛选空闲显卡">
+        <div class="kpi-label">空闲显卡 / 总卡数</div>
+        <div class="kpi-value tabular accent-emerald" id="kpi-gpus">0 / 0</div>
+        <div class="kpi-sub" id="kpi-gpus-sub">点击快速找空闲卡</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">集群平均算力</div>
+        <div class="kpi-value tabular accent-cyan" id="kpi-util">0.0%</div>
+        <div class="kpi-bar"><div class="kpi-bar-fill bg-cyan" id="kpi-util-bar" style="width:0%"></div></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">集群显存占用</div>
+        <div class="kpi-value tabular accent-violet" id="kpi-vram">0 / 0 GiB</div>
+        <div class="kpi-bar"><div class="kpi-bar-fill bg-violet" id="kpi-vram-bar" style="width:0%"></div></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">集群实时总功耗</div>
+        <div class="kpi-value tabular accent-amber" id="kpi-power">0 W</div>
+        <div class="kpi-sub tabular" id="kpi-power-sub">上限 0 W</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">最高温度 / 活跃进程</div>
+        <div class="kpi-value tabular" id="kpi-temp">0°C</div>
+        <div class="kpi-sub tabular" id="kpi-procs-sub">0 个计算进程</div>
+      </div>
+    </section>
+
+    <!-- Realtime Chart + GPU Heatmap Overview -->
+    <section class="analytics-grid">
+      <div class="panel chart-panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">集群实时趋势</h2>
+            <p class="panel-desc">基于 Server-Sent Events 毫秒级实时推送，鼠标悬浮可查看精确数值</p>
+          </div>
+          <div class="segmented" id="cluster-chart-tabs">
+            <button class="seg-btn active" data-metric="util_vram">算力 &amp; 显存</button>
+            <button class="seg-btn" data-metric="power">总功耗 (W)</button>
+            <button class="seg-btn" data-metric="temp">最高温度 (°C)</button>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="cluster-chart"></canvas>
+          <div id="cluster-chart-tooltip" class="chart-tooltip hidden"></div>
+        </div>
+      </div>
+
+      <div class="panel heatmap-panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">全集群显卡热力总览</h2>
+            <p class="panel-desc">一眼定位满载、空闲与过热卡，点击进入节点详情</p>
+          </div>
+          <div class="heatmap-legend">
+            <span><i class="lg-box free"></i>空闲</span>
+            <span><i class="lg-box mid"></i>中载</span>
+            <span><i class="lg-box high"></i>满载</span>
+            <span><i class="lg-box hot"></i>高温</span>
+          </div>
+        </div>
+        <div id="gpu-heatmap" class="heatmap-grid">
+          <div class="empty-mini">暂无显卡数据</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Toolbar -->
+    <section class="toolbar">
+      <div class="toolbar-left">
+        <div class="search-box">
+          <span class="search-icon">⌕</span>
+          <input id="search-input" type="search" placeholder="搜索节点、IP、显卡型号、标签、用户或进程..." />
+        </div>
+        <div class="filter-pills" id="status-filters">
+          <button class="pill active" data-filter="all">全部</button>
+          <button class="pill" data-filter="free">仅看空闲卡</button>
+          <button class="pill" data-filter="busy">高负载 (&ge;70%)</button>
+          <button class="pill" data-filter="issue">异常 / 离线</button>
+        </div>
+        <div class="filter-pills" id="tag-filters"></div>
+      </div>
+
+      <div class="toolbar-right">
+        <select id="sort-select" class="select-input" aria-label="节点排序方式">
+          <option value="name">排序：节点名称</option>
+          <option value="util_desc">排序：算力利用率 ↓</option>
+          <option value="vram_desc">排序：显存占用 ↓</option>
+          <option value="temp_desc">排序：最高温度 ↓</option>
+          <option value="free_desc">排序：空闲卡数 ↓</option>
+        </select>
+        <div class="segmented" id="view-tabs">
+          <button class="seg-btn active" data-view="cards">节点卡片</button>
+          <button class="seg-btn" data-view="table">总览表格</button>
+          <button class="seg-btn" data-view="processes">进程视图</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Dynamic View -->
+    <main id="main-content">
+      <div id="nodes-container" class="nodes-list"></div>
+      <div id="table-container" class="panel table-panel hidden"></div>
+      <div id="processes-container" class="panel table-panel hidden"></div>
+    </main>
+  </div>
+
+  <!-- Node Detail Slide-over Drawer -->
+  <div id="drawer-backdrop" class="backdrop hidden"></div>
+  <aside id="node-drawer" class="drawer hidden" aria-label="节点详情">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-title-row">
+          <h2 id="drawer-title">节点详情</h2>
+          <span id="drawer-status" class="status-tag">online</span>
+        </div>
+        <div id="drawer-meta" class="drawer-meta"></div>
+      </div>
+      <button id="btn-close-drawer" class="btn btn-icon" aria-label="关闭详情">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div class="drawer-alias-row">
+        <input id="drawer-alias-input" type="text" class="text-input" placeholder="自定义节点备注名（可选）" />
+        <button id="btn-save-alias" class="btn btn-secondary">保存备注</button>
+      </div>
+
+      <div class="panel inner-panel">
+        <div class="panel-header compact">
+          <h3 class="panel-title">每张显卡历史趋势</h3>
+          <div class="segmented" id="drawer-chart-tabs">
+            <button class="seg-btn active" data-metric="util">算力 %</button>
+            <button class="seg-btn" data-metric="mem_pct">显存 %</button>
+            <button class="seg-btn" data-metric="temp">温度 °C</button>
+            <button class="seg-btn" data-metric="power">功耗 W</button>
+          </div>
+        </div>
+        <div class="chart-wrap drawer-chart-wrap">
+          <canvas id="drawer-chart"></canvas>
+          <div id="drawer-chart-tooltip" class="chart-tooltip hidden"></div>
+        </div>
+        <div id="drawer-chart-legend" class="chart-legend"></div>
+      </div>
+
+      <div class="panel inner-panel">
+        <div class="panel-header compact">
+          <h3 class="panel-title">显卡硬件详情</h3>
+        </div>
+        <div id="drawer-gpus" class="drawer-gpus"></div>
+      </div>
+
+      <div class="panel inner-panel">
+        <div class="panel-header compact">
+          <h3 class="panel-title">正在运行的 GPU 进程</h3>
+        </div>
+        <div id="drawer-procs"></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Add Server Modal (Agent + SSH) -->
+  <div id="modal-server" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-server-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="modal-server-title">接入 GPU 服务器</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-server" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-tabs" id="server-modal-tabs">
+        <button class="tab-btn active" data-tab="agent">方式一：轻量 Agent 上报（推荐）</button>
+        <button class="tab-btn" data-tab="ssh">方式二：SSH 免部署拉取</button>
+      </div>
+
+      <!-- Agent Tab -->
+      <div class="modal-body" id="tab-agent">
+        <p class="help-text">
+          在目标 GPU 服务器上执行下方命令即可秒级接入，<strong>单文件零第三方依赖</strong>（仅需 Python 3.8+ 与 <code>nvidia-smi</code>，支持穿透内网与断线自动重连）。
+        </p>
+        <div class="form-grid-3">
+          <label class="field">
+            <span>监控中心地址</span>
+            <input id="agent-server-url" class="text-input" type="text" />
+          </label>
+          <label class="field">
+            <span>节点标签（逗号分隔）</span>
+            <input id="agent-tags" class="text-input" type="text" placeholder="训练集群,北京机房" />
+          </label>
+          <label class="field">
+            <span>API Token（若已开启）</span>
+            <input id="agent-token" class="text-input" type="text" placeholder="留空表示不鉴权" />
+          </label>
+        </div>
+
+        <div class="code-block-wrap">
+          <div class="code-block-head">
+            <span>一键下载并前台运行</span>
+            <button class="btn btn-mini" data-copy-target="agent-cmd-quick">复制命令</button>
+          </div>
+          <pre id="agent-cmd-quick" class="code-block"></pre>
+        </div>
+
+        <div class="code-block-wrap">
+          <div class="code-block-head">
+            <span>配置 systemd 后台守护进程（开机自启）</span>
+            <button class="btn btn-mini" data-copy-target="agent-cmd-systemd">复制脚本</button>
+          </div>
+          <pre id="agent-cmd-systemd" class="code-block"></pre>
+        </div>
+      </div>
+
+      <!-- SSH Tab -->
+      <div class="modal-body hidden" id="tab-ssh">
+        <p class="help-text">
+          无需在目标机器安装任何程序！只要本监控中心能通过 SSH 密钥免密登录目标服务器，即可自动定时采集 GPU 与主机状态。
+        </p>
+        <form id="ssh-form" class="ssh-form">
+          <div class="form-grid-3">
+            <label class="field">
+              <span>节点 ID / 名称 *</span>
+              <input name="id" class="text-input" required placeholder="gpu-node-01" />
+            </label>
+            <label class="field">
+              <span>服务器 IP / 域名 *</span>
+              <input name="host" class="text-input" required placeholder="10.0.1.11" />
+            </label>
+            <label class="field">
+              <span>SSH 端口</span>
+              <input name="port" class="text-input" type="number" value="22" min="1" max="65535" />
+            </label>
+            <label class="field">
+              <span>SSH 用户名</span>
+              <input name="user" class="text-input" value="root" />
+            </label>
+            <label class="field">
+              <span>私钥路径（留空用默认密钥）</span>
+              <input name="identity_file" class="text-input" placeholder="~/.ssh/id_ed25519" />
+            </label>
+            <label class="field">
+              <span>跳板机 ProxyJump（可选）</span>
+              <input name="proxy_jump" class="text-input" placeholder="user@bastion:22" />
+            </label>
+            <label class="field">
+              <span>采集间隔（秒）</span>
+              <input name="interval_sec" class="text-input" type="number" value="3" min="1" step="0.5" />
+            </label>
+            <label class="field field-span-2">
+              <span>标签（逗号分隔）</span>
+              <input name="tags" class="text-input" placeholder="推理,A100,上海" />
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="button" id="btn-test-ssh" class="btn btn-secondary">测试 SSH 连接</button>
+            <button type="submit" class="btn btn-primary">保存并启动采集</button>
+          </div>
+          <div id="ssh-test-result" class="test-result hidden"></div>
+        </form>
+
+        <div class="ssh-list-section">
+          <h3>已配置的 SSH 节点</h3>
+          <div id="ssh-nodes-list" class="ssh-nodes-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alerts Settings Modal -->
+  <div id="modal-alerts" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-alerts-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-alerts-title">告警阈值与通知设置</h2>
+        <button class="btn btn-icon modal-close" data-close="modal-alerts" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <form id="alerts-form">
+          <div class="form-grid-2">
+            <label class="field">
+              <span>温度警告阈值 (°C)</span>
+              <input name="temp_warn_c" class="text-input" type="number" min="40" max="110" />
+            </label>
+            <label class="field">
+              <span>温度严重告警阈值 (°C)</span>
+              <input name="temp_crit_c" class="text-input" type="number" min="50" max="115" />
+            </label>
+            <label class="field">
+              <span>显存高占用告警阈值 (%)</span>
+              <input name="vram_warn_pct" class="text-input" type="number" min="50" max="100" />
+            </label>
+            <label class="field">
+              <span>Webhook 告警冷却 (秒)</span>
+              <input name="webhook_cooldown_sec" class="text-input" type="number" min="10" max="86400" />
+            </label>
+            <label class="field">
+              <span>空闲卡判定：算力上限 (%)</span>
+              <input name="free_gpu_util_max" class="text-input" type="number" min="0" max="50" />
+            </label>
+            <label class="field">
+              <span>空闲卡判定：显存上限 (%)</span>
+              <input name="free_gpu_vram_max_pct" class="text-input" type="number" min="0" max="50" />
+            </label>
+          </div>
+          <div class="form-grid-3" style="margin-top: 12px;">
+            <label class="field">
+              <span>Webhook 渠道</span>
+              <select name="webhook_type" class="select-input">
+                <option value="generic">通用 JSON</option>
+                <option value="feishu">飞书机器人</option>
+                <option value="dingtalk">钉钉机器人</option>
+                <option value="wecom">企业微信</option>
+                <option value="slack">Slack</option>
+              </select>
+            </label>
+            <label class="field field-span-2">
+              <span>Webhook URL（可选）</span>
+              <input name="webhook_url" class="text-input" type="url" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." />
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">保存告警配置</button>
+          </div>
+        </form>
+
+        <div class="alert-history-box">
+          <h3>最近告警事件</h3>
+          <div id="alert-history-list" class="alert-history-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/charts.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
