@@ -38,12 +38,31 @@ jobs:
       - name: Build Windows portable package (GPU Pulse.exe + gpu-pulse-server.exe)
         shell: pwsh
         run: .\windows\build_portable.ps1
-      - name: Verify built Windows binaries exist
+      - name: Verify and smoke-test built Windows binaries
         shell: pwsh
         run: |
           if (-not (Test-Path "dist/GPU-Pulse-Windows-x64/GPU Pulse.exe")) { throw "Missing GPU Pulse.exe" }
           if (-not (Test-Path "dist/GPU-Pulse-Windows-x64/gpu-pulse-server.exe")) { throw "Missing gpu-pulse-server.exe" }
           if (-not (Test-Path "dist/GPU-Pulse-Windows-x64.zip")) { throw "Missing zip" }
+          $srv = Start-Process -FilePath "dist/GPU-Pulse-Windows-x64/gpu-pulse-server.exe" -ArgumentList "--demo --host 127.0.0.1 --port 18765" -PassThru
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Milliseconds 300
+              try {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:18765/api/health" -TimeoutSec 2
+                if ($health.ok -and $health.gpus_total -eq 18) { $ok = $true; break }
+              } catch {}
+            }
+            if (-not $ok) { throw "gpu-pulse-server.exe failed health check" }
+            $html = Invoke-WebRequest -Uri "http://127.0.0.1:18765/" -UseBasicParsing -TimeoutSec 3
+            if ($html.Content -notmatch "GPU Pulse") { throw "Embedded web UI failed to render" }
+            $agent = Invoke-WebRequest -Uri "http://127.0.0.1:18765/agent/gpu_agent.py" -UseBasicParsing -TimeoutSec 3
+            if ($agent.Content -notmatch "collect_snapshot") { throw "Embedded agent file missing" }
+            Write-Host "Smoke test PASSED! Health + Web UI + Agent endpoint verified."
+          } finally {
+            if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force }
+          }
           Get-Item "dist/GPU-Pulse-Windows-x64.zip" | Select-Object Name, Length
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
